@@ -35,6 +35,12 @@ const (
 	USBStatusOffset = 1 + 52 // 53
 	BTStatusOffset  = 2 + 52 // 54
 
+	// Byte offsets of buttons[0..2] within full reports (struct offset 7..9).
+	// buttons[2] bit 0 (0x01) is the PlayStation (PS Home) button.
+	USBButtons0Offset = 1 + 7 // 8  (buttons[0])
+	BTButtons0Offset  = 2 + 7 // 9  (buttons[0])
+	PSButtonMask      = 0x01  // buttons[2] bit 0
+
 	// CRC-32 seed byte for DualSense Bluetooth input reports.
 	BTInputCRCSeed byte = 0xA1
 )
@@ -266,6 +272,94 @@ func ParseFirmwareInfo(buf []byte) (boardRev string, fwVersion string, ok bool) 
 		fwVersion = fmt.Sprintf("0x%08X", fwVer)
 	}
 	return boardRev, fwVersion, hwVer != 0 || fwVer != 0
+}
+
+// ParsePSButton extracts whether the PS (Home) button is pressed and whether any
+// other controller button (face buttons, shoulders, triggers, Create/Options, L3/R3,
+// touchpad click, mic mute) is held concurrently from a USB 0x01 or BT 0x31 report.
+func ParsePSButton(report []byte, transportHint Transport) (psPressed bool, otherPressed bool, ok bool) {
+	if len(report) == 0 {
+		return false, false, false
+	}
+
+	var b0Off int
+	switch report[0] {
+	case ReportIDInputUSB:
+		if transportHint == TransportBluetooth || len(report) < USBButtons0Offset+3 {
+			return false, false, false
+		}
+		b0Off = USBButtons0Offset
+	case ReportIDInputBT:
+		if len(report) < BTButtons0Offset+3 {
+			return false, false, false
+		}
+		b0Off = BTButtons0Offset
+	default:
+		return false, false, false
+	}
+
+	b0 := report[b0Off]
+	b1 := report[b0Off+1]
+	b2 := report[b0Off+2]
+
+	psPressed = (b2 & PSButtonMask) != 0
+	// Ignore D-pad hat bits (low nibble of b0); check face buttons, b1, and other b2 buttons.
+	otherPressed = (b0&0xF0) != 0 || b1 != 0 || (b2&^byte(PSButtonMask)) != 0
+	return psPressed, otherPressed, true
+}
+
+// PSButtonTapDetector detects a clean short tap of the PS button (20ms..650ms)
+// while ignoring long holds (e.g. powering off Bluetooth) and button chords (e.g. PS+Create).
+type PSButtonTapDetector struct {
+	pressed     bool
+	chorded     bool
+	pressedAt   time.Time
+	lastFiredAt time.Time
+}
+
+const (
+	psTapMinDuration = 15 * time.Millisecond
+	psTapMaxDuration = 650 * time.Millisecond
+	psTapCooldown    = 1200 * time.Millisecond
+)
+
+// Update processes a single HID input sample and returns true on the rising edge of a clean short tap release.
+func (d *PSButtonTapDetector) Update(psPressed, otherPressed bool, now time.Time) bool {
+	if psPressed {
+		if !d.pressed {
+			d.pressed = true
+			d.pressedAt = now
+			d.chorded = otherPressed
+		} else if otherPressed {
+			d.chorded = true
+		}
+		return false
+	}
+
+	if !d.pressed {
+		return false
+	}
+
+	// Released!
+	held := now.Sub(d.pressedAt)
+	wasChorded := d.chorded
+	d.pressed = false
+	d.chorded = false
+
+	if wasChorded || held < psTapMinDuration || held > psTapMaxDuration {
+		return false
+	}
+	if !d.lastFiredAt.IsZero() && now.Sub(d.lastFiredAt) < psTapCooldown {
+		return false
+	}
+	d.lastFiredAt = now
+	return true
+}
+
+// Reset clears any in-progress button state (e.g. on controller disconnect).
+func (d *PSButtonTapDetector) Reset() {
+	d.pressed = false
+	d.chorded = false
 }
 
 func minInt(a, b int) int {

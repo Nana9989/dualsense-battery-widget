@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -463,4 +464,160 @@ func enumerateHIDPaths() []string {
 		}
 	}
 	return paths
+}
+
+// WatchPSButton passively reads shared read-only HID input reports from a connected
+// DualSense controller and invokes onTap whenever the user performs a clean short tap
+// on the PS button (ignoring long holds and chords).
+//
+// Uses GENERIC_READ + FILE_SHARE_READ|FILE_SHARE_WRITE only — never hooks games,
+// never injects input, and never installs drivers.
+func WatchPSButton(stopCh <-chan struct{}, enabled func() bool, onTap func()) {
+	var detector PSButtonTapDetector
+
+	for {
+		select {
+		case <-stopCh:
+			return
+		default:
+		}
+
+		if !enabled() {
+			detector.Reset()
+			select {
+			case <-stopCh:
+				return
+			case <-time.After(750 * time.Millisecond):
+				continue
+			}
+		}
+
+		devPath, transport, reportLen, ok := findDualSenseGamepad()
+		if !ok {
+			detector.Reset()
+			select {
+			case <-stopCh:
+				return
+			case <-time.After(1200 * time.Millisecond):
+				continue
+			}
+		}
+
+		handle, err := openHIDReadOnly(devPath)
+		if err != nil {
+			select {
+			case <-stopCh:
+				return
+			case <-time.After(1000 * time.Millisecond):
+				continue
+			}
+		}
+
+		if reportLen < USBInputReportLen {
+			reportLen = USBInputReportLen
+		}
+		buf := make([]byte, reportLen)
+		procHidDFlushQueue.Call(uintptr(handle))
+		detector.Reset()
+
+		// Stream input packets with a short overlapped timeout so toggle/shutdown is responsive.
+		consecutiveTimeouts := 0
+		for {
+			select {
+			case <-stopCh:
+				syscall.CloseHandle(handle)
+				return
+			default:
+			}
+			if !enabled() {
+				break
+			}
+
+			n, rerr := readHIDOverlapped(handle, buf, 450)
+			if rerr != nil {
+				if strings.Contains(rerr.Error(), "timed out") {
+					consecutiveTimeouts++
+					if consecutiveTimeouts >= 6 {
+						break
+					}
+					continue
+				}
+				break
+			}
+			consecutiveTimeouts = 0
+
+			ps, other, parsed := ParsePSButton(buf[:n], transport)
+			if !parsed {
+				continue
+			}
+			if detector.Update(ps, other, time.Now()) {
+				onTap()
+			}
+		}
+
+		syscall.CloseHandle(handle)
+		detector.Reset()
+	}
+}
+
+func findDualSenseGamepad() (devPath string, transport Transport, reportLen int, ok bool) {
+	paths := enumerateHIDPaths()
+	var btPath string
+	var btReportLen int
+
+	for _, p := range paths {
+		lower := strings.ToLower(p)
+		if !strings.Contains(lower, "054c") {
+			continue
+		}
+		h, err := openHIDReadOnly(p)
+		if err != nil {
+			continue
+		}
+		var attrs hiddAttributes
+		attrs.Size = uint32(unsafe.Sizeof(attrs))
+		r, _, _ := procHidDGetAttributes.Call(uintptr(h), uintptr(unsafe.Pointer(&attrs)))
+		if r == 0 || attrs.VendorID != VendorIDSony || !IsSupportedPID(attrs.ProductID) {
+			syscall.CloseHandle(h)
+			continue
+		}
+		caps, capsOK := getHIDCaps(h)
+		syscall.CloseHandle(h)
+		if !capsOK || caps.UsagePage != usagePageGenericDesktop || caps.Usage != usageGamepad {
+			continue
+		}
+		tr := detectTransport(lower, caps.InputReportByteLength)
+		if tr == TransportUSB {
+			return p, TransportUSB, int(caps.InputReportByteLength), true
+		}
+		if btPath == "" {
+			btPath = p
+			btReportLen = int(caps.InputReportByteLength)
+		}
+	}
+
+	if btPath != "" {
+		return btPath, TransportBluetooth, btReportLen, true
+	}
+	return "", TransportUnknown, 0, false
+}
+
+func openHIDReadOnly(devPath string) (syscall.Handle, error) {
+	pathPtr, err := syscall.UTF16PtrFromString(devPath)
+	if err != nil {
+		return syscall.InvalidHandle, err
+	}
+	h, err := syscall.CreateFile(
+		pathPtr,
+		syscall.GENERIC_READ,
+		uint32(syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE),
+		nil,
+		syscall.OPEN_EXISTING,
+		fileFlagOverlapped,
+		0,
+	)
+	if err != nil || h == syscall.InvalidHandle {
+		return syscall.InvalidHandle, err
+	}
+	return h, nil
 }

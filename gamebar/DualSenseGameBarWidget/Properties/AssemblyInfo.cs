@@ -5,6 +5,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyDescription("Xbox Game Bar widget for PS5 DualSense BDM-010 battery and charging telemetry")]
 [assembly: AssemblyCompany("Nana9989")]
 [assembly: AssemblyProduct("DualSense Battery Widget")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 [assembly: ComVisible(false)]

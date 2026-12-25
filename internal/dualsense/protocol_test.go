@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestDecodeBatteryStatus(t *testing.T) {
@@ -107,5 +108,61 @@ func TestParseFirmwareInfoBDM010(t *testing.T) {
 	}
 	if fw != "0x00000520" {
 		t.Fatalf("got fw %q, want 0x00000520", fw)
+	}
+}
+
+func TestParsePSButton(t *testing.T) {
+	// USB report: buttons[2] at offset 10
+	usb := make([]byte, USBInputReportLen)
+	usb[0] = ReportIDInputUSB
+	usb[USBButtons0Offset] = 0x08 // D-pad neutral (hat = 8), no face buttons
+	usb[USBButtons0Offset+2] = PSButtonMask
+	ps, other, ok := ParsePSButton(usb, TransportUSB)
+	if !ok || !ps || other {
+		t.Fatalf("USB PS press: got (%v, %v, %v), want (true, false, true)", ps, other, ok)
+	}
+
+	// Bluetooth report: buttons[2] at offset 11, with Cross chorded in buttons[0]
+	bt := make([]byte, BTInputReportLen)
+	bt[0] = ReportIDInputBT
+	bt[BTButtons0Offset] = 0x28 // Cross (0x20) + hat neutral (0x08)
+	bt[BTButtons0Offset+2] = PSButtonMask
+	ps, other, ok = ParsePSButton(bt, TransportBluetooth)
+	if !ok || !ps || !other {
+		t.Fatalf("BT PS+Cross chord: got (%v, %v, %v), want (true, true, true)", ps, other, ok)
+	}
+}
+
+func TestPSButtonTapDetector(t *testing.T) {
+	var det PSButtonTapDetector
+	t0 := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+
+	// Clean short tap (120ms) should fire once on release.
+	if det.Update(true, false, t0) {
+		t.Fatalf("should not fire on press down")
+	}
+	if !det.Update(false, false, t0.Add(120*time.Millisecond)) {
+		t.Fatalf("expected clean 120ms tap to fire on release")
+	}
+
+	// Immediate bounce within cooldown should be ignored.
+	det.Update(true, false, t0.Add(400*time.Millisecond))
+	if det.Update(false, false, t0.Add(500*time.Millisecond)) {
+		t.Fatalf("expected tap inside cooldown to be ignored")
+	}
+
+	// Long hold (2s, e.g. power off controller) should NOT fire.
+	tHold := t0.Add(3 * time.Second)
+	det.Update(true, false, tHold)
+	if det.Update(false, false, tHold.Add(2*time.Second)) {
+		t.Fatalf("expected 2s hold not to trigger Game Bar")
+	}
+
+	// Chorded press (PS + Options) should NOT fire.
+	tChord := tHold.Add(4 * time.Second)
+	det.Update(true, false, tChord)
+	det.Update(true, true, tChord.Add(50*time.Millisecond))
+	if det.Update(false, false, tChord.Add(180*time.Millisecond)) {
+		t.Fatalf("expected chorded PS press not to trigger Game Bar")
 	}
 }

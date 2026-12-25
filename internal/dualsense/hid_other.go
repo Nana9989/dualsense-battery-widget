@@ -17,3 +17,8 @@ func (p *Poller) Poll() ControllerState {
 		ProductName: "DualSense",
 	}
 }
+
+// WatchPSButton is a no-op stub on non-Windows platforms.
+func WatchPSButton(stopCh <-chan struct{}, enabled func() bool, onTap func()) {
+	<-stopCh
+}

@@ -16,9 +16,10 @@ func TestConfigRoundTrip(t *testing.T) {
 		CompactMode:        true,
 		OpacityPercent:     80,
 		LowBatteryAlert:    true,
-		AutoShowHide:       true,
-		ExitOnDisconnect:   true,
-		BatteryCapacityMah: 1560,
+		AutoShowHide:         true,
+		ExitOnDisconnect:     true,
+		PSButtonOpensGameBar: false,
+		BatteryCapacityMah:   1560,
 	}
 
 	if err := SaveTo(path, want); err != nil {
@@ -38,6 +39,9 @@ func TestConfigLegacyDefaultsAutoShowHideTrue(t *testing.T) {
 	got := LoadFrom(path)
 	if !got.AutoShowHide {
 		t.Fatalf("expected legacy config to default AutoShowHide=true")
+	}
+	if !got.PSButtonOpensGameBar {
+		t.Fatalf("expected legacy config to default PSButtonOpensGameBar=true")
 	}
 	if got.OpacityPercent != 90 {
 		t.Fatalf("expected OpacityPercent=90, got %d", got.OpacityPercent)

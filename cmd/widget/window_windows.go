@@ -72,6 +72,7 @@ var (
 	procGdiFlush           = modGdi32.NewProc("GdiFlush")
 
 	procShellNotifyIconW = modShell32.NewProc("Shell_NotifyIconW")
+	procShellExecuteW    = modShell32.NewProc("ShellExecuteW")
 	procHidDGetHidGuid   = modHID.NewProc("HidD_GetHidGuid")
 )
 
@@ -174,6 +175,7 @@ const (
 	cmdRefreshNow        = 1006
 	cmdToggleAutoShow    = 1007
 	cmdToggleExitOnDisc  = 1008
+	cmdTogglePSGameBar   = 1009
 	cmdOpacity100        = 1010
 	cmdOpacity90         = 1011
 	cmdOpacity75         = 1012
@@ -721,6 +723,21 @@ func unregisterHIDDeviceNotification(hDev uintptr) {
 	}
 }
 
+// openXboxGameBar launches Xbox Game Bar via Windows' built-in ms-gamingoverlay: URI protocol.
+// Unlike SendInput(Win+G), this injects zero synthetic keyboard/mouse events and installs zero hooks/drivers.
+func openXboxGameBar() {
+	verb, _ := syscall.UTF16PtrFromString("open")
+	uri, _ := syscall.UTF16PtrFromString("ms-gamingoverlay:")
+	procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(uri)),
+		0,
+		0,
+		swShow,
+	)
+}
+
 func showContextMenu(hwnd uintptr, cfg config.Settings, visible bool) uint32 {
 	hMenu, _, _ := procCreatePopupMenu.Call()
 	if hMenu == 0 {
@@ -749,6 +766,7 @@ func showContextMenu(hwnd uintptr, cfg config.Settings, visible bool) uint32 {
 		procAppendMenuW.Call(hMenu, mfPopup, hOpacity, uintptr(unsafe.Pointer(label)))
 	}
 	appendMenuSeparator(hMenu)
+	appendMenuItem(hMenu, cmdTogglePSGameBar, "PS Button Opens Xbox Game Bar", cfg.PSButtonOpensGameBar)
 	appendMenuItem(hMenu, cmdToggleAutoShow, "Auto-Show on Connect / Close on Disconnect", cfg.AutoShowHide)
 	appendMenuItem(hMenu, cmdToggleExitOnDisc, "Fully Exit Process on Disconnect", cfg.ExitOnDisconnect)
 	appendMenuItem(hMenu, cmdToggleStartup, "Start with Windows (Auto-Detect)", isStartupEnabled())

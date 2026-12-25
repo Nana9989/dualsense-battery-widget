@@ -132,6 +132,9 @@ func main() {
 	}
 
 	go app.pollLoop()
+	if !app.demoMode {
+		go dualsense.WatchPSButton(app.stopCh, app.isPSButtonGameBarEnabled, openXboxGameBar)
+	}
 
 	var m msg
 	for {
@@ -441,6 +444,12 @@ func (a *widgetApp) savePositionFromWindow() {
 	}
 }
 
+func (a *widgetApp) isPSButtonGameBarEnabled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cfg.PSButtonOpensGameBar
+}
+
 func (a *widgetApp) handleMenuCommand(cmd uint32) {
 	switch cmd {
 	case cmdToggleVisible:
@@ -457,6 +466,13 @@ func (a *widgetApp) handleMenuCommand(cmd uint32) {
 		a.cfg.AlwaysOnTop = !a.cfg.AlwaysOnTop
 		_ = config.Save(a.cfg)
 		a.applyTopmost()
+
+	case cmdTogglePSGameBar:
+		a.mu.Lock()
+		a.cfg.PSButtonOpensGameBar = !a.cfg.PSButtonOpensGameBar
+		cfgCopy := a.cfg
+		a.mu.Unlock()
+		_ = config.Save(cfgCopy)
 
 	case cmdToggleAutoShow:
 		a.cfg.AutoShowHide = !a.cfg.AutoShowHide

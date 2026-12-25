@@ -23,13 +23,18 @@ A lightweight, zero-dependency native Windows desktop widget that displays live 
   - Right-click context menu on either the widget or tray icon (Show/Hide, Compact Mode, Always on Top, Opacity, Auto-Show/Close, Exit on Disconnect, Start with Windows, Low Battery Alerts, Reset Position, Refresh Now, Exit).
   - Native Windows tray balloon alert when battery drops to `<= 15%`.
 
-## Xbox Game Bar (`Win+G`) Overlay Widget
+## Xbox Game Bar (`Win+G`) Overlay Widget & PS Button Shortcut
 
-Want to see your DualSense BDM-010 battery percentage, wattage, charge rate, and time-to-full **pinned directly on top of fullscreen games**?
+Want to see your DualSense BDM-010 battery percentage, wattage, charge rate, and time-to-full **pinned directly on top of fullscreen games** — and open Game Bar with the **PS button** instead of Steam?
 
 1. Download **`DualSenseGameBarWidget-Windows.zip`** from the latest GitHub Release and extract it anywhere on your PC.
 2. Double-click **`Install-GameBar-Widget.bat`** (approves UAC once to trust the sideload certificate, install the `.msix` Game Bar widget, enable the localhost telemetry bridge, and register `DualSenseBatteryWidget.exe`).
 3. Press **`Win+G`** to open Xbox Game Bar → open **Widget Menu** → select **DualSense Battery** → click the **Pin** icon!
+4. **PS Button → Xbox Game Bar (Anti-Cheat Safe)**:
+   - Enabled by default (toggleable anytime from the tray menu: **PS Button Opens Xbox Game Bar**).
+   - Uses passive read-only HID + Windows' native `ms-gamingoverlay:` URI (`ShellExecuteW`) — **zero `SendInput` keystroke injection, zero DLL/process hooks, zero kernel drivers** (no ViGEmBus/HidHide).
+   - Fires only on a clean short tap (< 650 ms, no chords), so holding PS to power off Bluetooth won't trigger it.
+   - To stop Steam from also opening on PS button press, open **Steam → Settings → Controller** and turn **OFF** *"Guide Button Focuses Steam"*.
    - Prefer **Game Bar only** (without the separate desktop card)? Run `Install-GameBar-Widget.ps1 -GameBarOnly` (or launch `DualSenseBatteryWidget.exe --background --headless`).
    - To uninstall the Game Bar widget anytime, double-click **`Uninstall-GameBar-Widget.bat`**.
 

@@ -15,19 +15,21 @@ type Settings struct {
 	CompactMode        bool `json:"compact_mode"`
 	OpacityPercent     int  `json:"opacity_percent"`      // 50..100
 	LowBatteryAlert    bool `json:"low_battery_alert"`
-	AutoShowHide       bool `json:"auto_show_hide"`       // Auto-show widget on connect, hide on disconnect
-	ExitOnDisconnect   bool `json:"exit_on_disconnect"`   // Exit process completely when controller disconnects
-	BatteryCapacityMah int  `json:"battery_capacity_mah"` // 0 = auto (1560 mAh LIP1708 for DualSense, 1050 mAh for Edge)
+	AutoShowHide         bool `json:"auto_show_hide"`          // Auto-show widget on connect, hide on disconnect
+	ExitOnDisconnect     bool `json:"exit_on_disconnect"`      // Exit process completely when controller disconnects
+	PSButtonOpensGameBar bool `json:"ps_button_opens_gamebar"` // Open Xbox Game Bar via ms-gamingoverlay: on short PS tap
+	BatteryCapacityMah   int  `json:"battery_capacity_mah"`    // 0 = auto (1560 mAh LIP1708 for DualSense, 1050 mAh for Edge)
 }
 
 // Default returns sensible out-of-the-box widget settings.
 func Default() Settings {
 	return Settings{
-		AlwaysOnTop:     true,
-		CompactMode:     false,
-		OpacityPercent:  95,
-		LowBatteryAlert: true,
-		AutoShowHide:    true,
+		AlwaysOnTop:          true,
+		CompactMode:          false,
+		OpacityPercent:       95,
+		LowBatteryAlert:      true,
+		AutoShowHide:         true,
+		PSButtonOpensGameBar: true,
 	}
 }
 
