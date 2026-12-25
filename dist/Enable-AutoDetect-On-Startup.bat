@@ -14,6 +14,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
+taskkill /F /IM DualSenseBatteryWidget.exe >nul 2>&1
+timeout /t 1 /nobreak >nul
 start "" "%EXE_PATH%" --background
 echo DualSense Battery Widget auto-detect is now enabled on Windows startup and running in the background.
 echo The widget will automatically open when your DualSense connects and close when it disconnects.

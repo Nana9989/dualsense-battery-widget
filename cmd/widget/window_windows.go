@@ -59,6 +59,7 @@ var (
 	procDrawTextW                    = modUser32.NewProc("DrawTextW")
 	procRegisterDeviceNotificationW  = modUser32.NewProc("RegisterDeviceNotificationW")
 	procUnregisterDeviceNotification = modUser32.NewProc("UnregisterDeviceNotification")
+	procFindWindowW                  = modUser32.NewProc("FindWindowW")
 
 	procCreateCompatibleDC = modGdi32.NewProc("CreateCompatibleDC")
 	procDeleteDC           = modGdi32.NewProc("DeleteDC")
@@ -159,6 +160,7 @@ const (
 	niifWarning = 0x00000002
 
 	mfString    = 0x00000000
+	mfGrayed    = 0x00000001
 	mfChecked   = 0x00000008
 	mfPopup     = 0x00000010
 	mfSeparator = 0x00000800
@@ -181,6 +183,7 @@ const (
 	cmdOpacity75         = 1012
 	cmdOpacity60         = 1013
 	cmdResetPos          = 1014
+	cmdTestGameBar       = 1015
 	cmdExit              = 1099
 
 	trayIconID = 1
@@ -723,19 +726,40 @@ func unregisterHIDDeviceNotification(hDev uintptr) {
 	}
 }
 
-// openXboxGameBar launches Xbox Game Bar via Windows' built-in ms-gamingoverlay: URI protocol.
-// Unlike SendInput(Win+G), this injects zero synthetic keyboard/mouse events and installs zero hooks/drivers.
+// findExistingWidgetWindow locates an already-running DualSense Battery Widget window.
+func findExistingWidgetWindow() uintptr {
+	cls, _ := syscall.UTF16PtrFromString(windowClassName)
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(cls)), 0)
+	return hwnd
+}
+
+// openXboxGameBar visibly opens Xbox Game Bar via Windows' official UWP AppUserModelID
+// (the same mechanism as clicking "Game Bar" in the Start Menu), with ms-gamebar: fallback.
+// Unlike SendInput(Win+G), this injects zero synthetic keyboard/mouse events and installs
+// zero hooks or drivers — 100% anti-cheat safe.
 func openXboxGameBar() {
 	verb, _ := syscall.UTF16PtrFromString("open")
-	uri, _ := syscall.UTF16PtrFromString("ms-gamingoverlay:")
-	procShellExecuteW.Call(
+	exe, _ := syscall.UTF16PtrFromString("explorer.exe")
+	arg, _ := syscall.UTF16PtrFromString(`shell:AppsFolder\Microsoft.XboxGamingOverlay_8wekyb3d8bbwe!App`)
+	ret, _, _ := procShellExecuteW.Call(
 		0,
 		uintptr(unsafe.Pointer(verb)),
-		uintptr(unsafe.Pointer(uri)),
-		0,
+		uintptr(unsafe.Pointer(exe)),
+		uintptr(unsafe.Pointer(arg)),
 		0,
 		swShow,
 	)
+	if ret <= 32 {
+		uri, _ := syscall.UTF16PtrFromString("ms-gamebar:")
+		procShellExecuteW.Call(
+			0,
+			uintptr(unsafe.Pointer(verb)),
+			uintptr(unsafe.Pointer(uri)),
+			0,
+			0,
+			swShow,
+		)
+	}
 }
 
 func showContextMenu(hwnd uintptr, cfg config.Settings, visible bool) uint32 {
@@ -754,6 +778,9 @@ func showContextMenu(hwnd uintptr, cfg config.Settings, visible bool) uint32 {
 		appendMenuItem(hOpacity, cmdOpacity60, "60%", cfg.OpacityPercent < 68)
 	}
 
+	appendDisabledMenuItem(hMenu, fmt.Sprintf("DualSense Battery %s", appVersion))
+	appendMenuSeparator(hMenu)
+
 	visLabel := "Hide Widget"
 	if !visible {
 		visLabel = "Show Widget"
@@ -767,6 +794,7 @@ func showContextMenu(hwnd uintptr, cfg config.Settings, visible bool) uint32 {
 	}
 	appendMenuSeparator(hMenu)
 	appendMenuItem(hMenu, cmdTogglePSGameBar, "PS Button Opens Xbox Game Bar", cfg.PSButtonOpensGameBar)
+	appendMenuItem(hMenu, cmdTestGameBar, "Open Xbox Game Bar Now (Test)", false)
 	appendMenuItem(hMenu, cmdToggleAutoShow, "Auto-Show on Connect / Close on Disconnect", cfg.AutoShowHide)
 	appendMenuItem(hMenu, cmdToggleExitOnDisc, "Fully Exit Process on Disconnect", cfg.ExitOnDisconnect)
 	appendMenuItem(hMenu, cmdToggleStartup, "Start with Windows (Auto-Detect)", isStartupEnabled())
@@ -791,6 +819,11 @@ func showContextMenu(hwnd uintptr, cfg config.Settings, visible bool) uint32 {
 		0,
 	)
 	return uint32(cmd)
+}
+
+func appendDisabledMenuItem(menu uintptr, text string) {
+	ptr, _ := syscall.UTF16PtrFromString(text)
+	procAppendMenuW.Call(menu, mfString|mfGrayed, 0, uintptr(unsafe.Pointer(ptr)))
 }
 
 func appendMenuItem(menu uintptr, id uint32, text string, checked bool) {

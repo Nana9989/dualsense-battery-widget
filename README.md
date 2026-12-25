@@ -31,9 +31,9 @@ Want to see your DualSense BDM-010 battery percentage, wattage, charge rate, and
 2. Double-click **`Install-GameBar-Widget.bat`** (approves UAC once to trust the sideload certificate, install the `.msix` Game Bar widget, enable the localhost telemetry bridge, and register `DualSenseBatteryWidget.exe`).
 3. Press **`Win+G`** to open Xbox Game Bar → open **Widget Menu** → select **DualSense Battery** → click the **Pin** icon!
 4. **PS Button → Xbox Game Bar (Anti-Cheat Safe)**:
-   - Enabled by default (toggleable anytime from the tray menu: **PS Button Opens Xbox Game Bar**).
-   - Uses passive read-only HID + Windows' native `ms-gamingoverlay:` URI (`ShellExecuteW`) — **zero `SendInput` keystroke injection, zero DLL/process hooks, zero kernel drivers** (no ViGEmBus/HidHide).
-   - Fires only on a clean short tap (< 650 ms, no chords), so holding PS to power off Bluetooth won't trigger it.
+   - Enabled by default (toggleable anytime from the tray menu: **PS Button Opens Xbox Game Bar**, plus **Open Xbox Game Bar Now (Test)** to verify with one click).
+   - Uses passive read-only HID (USB `0x01`, Bluetooth `0x31`, and Bluetooth short `0x01`) + Windows' official UWP AppUserModelID launcher (`explorer.exe shell:AppsFolder\Microsoft.XboxGamingOverlay_8wekyb3d8bbwe!App`, with `ms-gamebar:` fallback) — **zero `SendInput` keystroke injection, zero DLL/process hooks, zero kernel drivers** (no ViGEmBus/HidHide).
+   - Fires only on a clean short tap (< 800 ms, no button chords), so holding PS to power off Bluetooth won't trigger it.
    - To stop Steam from also opening on PS button press, open **Steam → Settings → Controller** and turn **OFF** *"Guide Button Focuses Steam"*.
    - Prefer **Game Bar only** (without the separate desktop card)? Run `Install-GameBar-Widget.ps1 -GameBarOnly` (or launch `DualSenseBatteryWidget.exe --background --headless`).
    - To uninstall the Game Bar widget anytime, double-click **`Uninstall-GameBar-Widget.bat`**.

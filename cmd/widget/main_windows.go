@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	appVersion        = "v1.2.1"
 	windowClassName   = "DualSenseBatteryWidgetClass"
 	windowTitle       = "DualSense Battery Widget"
 	pollInterval      = 2500 * time.Millisecond
@@ -80,13 +81,37 @@ func main() {
 	flag.Parse()
 
 	// Prevent duplicate widget instances.
+	// If launched interactively (double-clicked without --background) while an older instance is
+	// already running, cleanly ask the previous instance to exit and take over so upgrades apply immediately.
 	mutexName, _ := syscall.UTF16PtrFromString(`Local\DualSenseBatteryWidget_SingleInstance`)
 	hMutex, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(mutexName)))
-	if hMutex != 0 {
-		defer syscall.CloseHandle(syscall.Handle(hMutex))
-		if err == syscall.Errno(183) { // ERROR_ALREADY_EXISTS
+	if hMutex != 0 && err == syscall.Errno(183) { // ERROR_ALREADY_EXISTS
+		if *backgroundMode {
+			syscall.CloseHandle(syscall.Handle(hMutex))
 			return
 		}
+		syscall.CloseHandle(syscall.Handle(hMutex))
+		if existing := findExistingWidgetWindow(); existing != 0 {
+			procPostMessageW.Call(existing, wmCommand, cmdExit, 0)
+		}
+		hMutex = 0
+		for i := 0; i < 15; i++ {
+			time.Sleep(100 * time.Millisecond)
+			h, _, e := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(mutexName)))
+			if h != 0 && e != syscall.Errno(183) {
+				hMutex = h
+				break
+			}
+			if h != 0 {
+				syscall.CloseHandle(syscall.Handle(h))
+			}
+		}
+		if hMutex == 0 {
+			return
+		}
+	}
+	if hMutex != 0 {
+		defer syscall.CloseHandle(syscall.Handle(hMutex))
 	}
 
 	enableDPIAwareness()
@@ -473,6 +498,9 @@ func (a *widgetApp) handleMenuCommand(cmd uint32) {
 		cfgCopy := a.cfg
 		a.mu.Unlock()
 		_ = config.Save(cfgCopy)
+
+	case cmdTestGameBar:
+		go openXboxGameBar()
 
 	case cmdToggleAutoShow:
 		a.cfg.AutoShowHide = !a.cfg.AutoShowHide

@@ -112,24 +112,55 @@ func TestParseFirmwareInfoBDM010(t *testing.T) {
 }
 
 func TestParsePSButton(t *testing.T) {
-	// USB report: buttons[2] at offset 10
+	// USB report: buttons[2] at offset 10, including non-zero vendor bits 3..7 (0xF8).
 	usb := make([]byte, USBInputReportLen)
 	usb[0] = ReportIDInputUSB
-	usb[USBButtons0Offset] = 0x08 // D-pad neutral (hat = 8), no face buttons
-	usb[USBButtons0Offset+2] = PSButtonMask
+	usb[USBButtons0Offset] = 0x08                  // D-pad neutral (hat = 8), no face buttons
+	usb[USBButtons0Offset+2] = 0xF8 | PSButtonMask // PS + vendor bits 3..7 must NOT look like a chord
 	ps, other, ok := ParsePSButton(usb, TransportUSB)
 	if !ok || !ps || other {
-		t.Fatalf("USB PS press: got (%v, %v, %v), want (true, false, true)", ps, other, ok)
+		t.Fatalf("USB PS press with vendor bits: got (%v, %v, %v), want (true, false, true)", ps, other, ok)
 	}
 
-	// Bluetooth report: buttons[2] at offset 11, with Cross chorded in buttons[0]
+	// USB report with Touchpad click (0x02) or Mic Mute (0x04) chorded must set other=true.
+	usb[USBButtons0Offset+2] = PSButtonMask | 0x02
+	ps, other, ok = ParsePSButton(usb, TransportUSB)
+	if !ok || !ps || !other {
+		t.Fatalf("USB PS+Touchpad chord: got (%v, %v, %v), want (true, true, true)", ps, other, ok)
+	}
+
+	// Bluetooth extended 0x31 report: buttons[2] at offset 11, vendor bits set, no chord.
 	bt := make([]byte, BTInputReportLen)
 	bt[0] = ReportIDInputBT
+	bt[BTButtons0Offset] = 0x08
+	bt[BTButtons0Offset+2] = 0xA8 | PSButtonMask
+	ps, other, ok = ParsePSButton(bt, TransportBluetooth)
+	if !ok || !ps || other {
+		t.Fatalf("BT 0x31 PS press with vendor bits: got (%v, %v, %v), want (true, false, true)", ps, other, ok)
+	}
+
+	// Bluetooth extended 0x31 report with Cross chorded in buttons[0].
 	bt[BTButtons0Offset] = 0x28 // Cross (0x20) + hat neutral (0x08)
 	bt[BTButtons0Offset+2] = PSButtonMask
 	ps, other, ok = ParsePSButton(bt, TransportBluetooth)
 	if !ok || !ps || !other {
 		t.Fatalf("BT PS+Cross chord: got (%v, %v, %v), want (true, true, true)", ps, other, ok)
+	}
+
+	// Bluetooth short 0x01 report: buttons[2] at offset 7, vendor bits 2..7 set.
+	btShort := make([]byte, BTShortInputReportLen)
+	btShort[0] = ReportIDInputUSB
+	btShort[BTShortButtons0Offset] = 0x08
+	btShort[BTShortButtons0Offset+2] = 0xFC | PSButtonMask
+	ps, other, ok = ParsePSButton(btShort, TransportBluetooth)
+	if !ok || !ps || other {
+		t.Fatalf("BT short 0x01 PS press: got (%v, %v, %v), want (true, false, true)", ps, other, ok)
+	}
+
+	btShort[BTShortButtons0Offset+2] = PSButtonMask | 0x02 // Touchpad click chord
+	ps, other, ok = ParsePSButton(btShort, TransportBluetooth)
+	if !ok || !ps || !other {
+		t.Fatalf("BT short 0x01 PS+Touchpad chord: got (%v, %v, %v), want (true, true, true)", ps, other, ok)
 	}
 }
 

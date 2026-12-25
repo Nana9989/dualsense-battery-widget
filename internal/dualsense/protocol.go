@@ -35,11 +35,16 @@ const (
 	USBStatusOffset = 1 + 52 // 53
 	BTStatusOffset  = 2 + 52 // 54
 
-	// Byte offsets of buttons[0..2] within full reports (struct offset 7..9).
-	// buttons[2] bit 0 (0x01) is the PlayStation (PS Home) button.
-	USBButtons0Offset = 1 + 7 // 8  (buttons[0])
-	BTButtons0Offset  = 2 + 7 // 9  (buttons[0])
-	PSButtonMask      = 0x01  // buttons[2] bit 0
+	// Byte offsets of buttons[0..2] within reports:
+	//   USB 0x01:      bytes 8, 9, 10 (buttons[2]: bit 0=PS, bit 1=Touchpad, bit 2=Mic Mute, bits 3..7=vendor)
+	//   BT 0x31:       bytes 9, 10, 11 (same layout as USB shifted by +1 BT header byte)
+	//   BT short 0x01: bytes 5, 6, 7  (buttons[2]: bit 0=PS, bit 1=Touchpad, bits 2..7=vendor)
+	USBButtons0Offset     = 1 + 7 // 8  (buttons[0])
+	BTButtons0Offset      = 2 + 7 // 9  (buttons[0])
+	BTShortButtons0Offset = 5     // 5  (buttons[0] in 10-byte BT short report 0x01)
+	PSButtonMask          = 0x01  // buttons[2] bit 0
+	b2OtherButtonsFull    = 0x06  // Touchpad click (0x02) | Mic Mute (0x04); ignores vendor bits 3..7
+	b2OtherButtonsShortBT = 0x02  // Touchpad click (0x02); ignores vendor bits 2..7
 
 	// CRC-32 seed byte for DualSense Bluetooth input reports.
 	BTInputCRCSeed byte = 0xA1
@@ -276,24 +281,35 @@ func ParseFirmwareInfo(buf []byte) (boardRev string, fwVersion string, ok bool) 
 
 // ParsePSButton extracts whether the PS (Home) button is pressed and whether any
 // other controller button (face buttons, shoulders, triggers, Create/Options, L3/R3,
-// touchpad click, mic mute) is held concurrently from a USB 0x01 or BT 0x31 report.
+// touchpad click, mic mute) is held concurrently from a USB 0x01, BT 0x31, or BT short 0x01 report.
 func ParsePSButton(report []byte, transportHint Transport) (psPressed bool, otherPressed bool, ok bool) {
 	if len(report) == 0 {
 		return false, false, false
 	}
 
 	var b0Off int
+	var b2OtherMask byte
 	switch report[0] {
 	case ReportIDInputUSB:
-		if transportHint == TransportBluetooth || len(report) < USBButtons0Offset+3 {
-			return false, false, false
+		if transportHint == TransportBluetooth {
+			if len(report) < BTShortButtons0Offset+3 {
+				return false, false, false
+			}
+			b0Off = BTShortButtons0Offset
+			b2OtherMask = b2OtherButtonsShortBT
+		} else {
+			if len(report) < USBButtons0Offset+3 {
+				return false, false, false
+			}
+			b0Off = USBButtons0Offset
+			b2OtherMask = b2OtherButtonsFull
 		}
-		b0Off = USBButtons0Offset
 	case ReportIDInputBT:
 		if len(report) < BTButtons0Offset+3 {
 			return false, false, false
 		}
 		b0Off = BTButtons0Offset
+		b2OtherMask = b2OtherButtonsFull
 	default:
 		return false, false, false
 	}
@@ -303,12 +319,12 @@ func ParsePSButton(report []byte, transportHint Transport) (psPressed bool, othe
 	b2 := report[b0Off+2]
 
 	psPressed = (b2 & PSButtonMask) != 0
-	// Ignore D-pad hat bits (low nibble of b0); check face buttons, b1, and other b2 buttons.
-	otherPressed = (b0&0xF0) != 0 || b1 != 0 || (b2&^byte(PSButtonMask)) != 0
+	// Ignore D-pad hat bits (low nibble of b0) and vendor/counter bits in upper b2.
+	otherPressed = (b0&0xF0) != 0 || b1 != 0 || (b2&b2OtherMask) != 0
 	return psPressed, otherPressed, true
 }
 
-// PSButtonTapDetector detects a clean short tap of the PS button (20ms..650ms)
+// PSButtonTapDetector detects a clean short tap of the PS button (5ms..800ms)
 // while ignoring long holds (e.g. powering off Bluetooth) and button chords (e.g. PS+Create).
 type PSButtonTapDetector struct {
 	pressed     bool
@@ -318,9 +334,9 @@ type PSButtonTapDetector struct {
 }
 
 const (
-	psTapMinDuration = 15 * time.Millisecond
-	psTapMaxDuration = 650 * time.Millisecond
-	psTapCooldown    = 1200 * time.Millisecond
+	psTapMinDuration = 5 * time.Millisecond
+	psTapMaxDuration = 800 * time.Millisecond
+	psTapCooldown    = 1000 * time.Millisecond
 )
 
 // Update processes a single HID input sample and returns true on the rising edge of a clean short tap release.
