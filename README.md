@@ -23,9 +23,19 @@ A lightweight, zero-dependency native Windows desktop widget that displays live 
   - Right-click context menu on either the widget or tray icon (Show/Hide, Compact Mode, Always on Top, Opacity, Auto-Show/Close, Exit on Disconnect, Start with Windows, Low Battery Alerts, Reset Position, Refresh Now, Exit).
   - Native Windows tray balloon alert when battery drops to `<= 15%`.
 
-## Running on Windows
+## Xbox Game Bar (`Win+G`) Overlay Widget
 
-1. Copy the `dist/` folder (or `dist/DualSenseBatteryWidget.exe` + `Enable-AutoDetect-On-Startup.bat`) anywhere on your Windows PC.
+Want to see your DualSense BDM-010 battery percentage, wattage, charge rate, and time-to-full **pinned directly on top of fullscreen games**?
+
+1. Download **`DualSenseGameBarWidget-Windows.zip`** from the latest GitHub Release and extract it anywhere on your PC.
+2. Double-click **`Install-GameBar-Widget.bat`** (approves UAC once to trust the sideload certificate, install the `.msix` Game Bar widget, enable the localhost telemetry bridge, and register `DualSenseBatteryWidget.exe`).
+3. Press **`Win+G`** to open Xbox Game Bar → open **Widget Menu** → select **DualSense Battery** → click the **Pin** icon!
+   - Prefer **Game Bar only** (without the separate desktop card)? Run `Install-GameBar-Widget.ps1 -GameBarOnly` (or launch `DualSenseBatteryWidget.exe --background --headless`).
+   - To uninstall the Game Bar widget anytime, double-click **`Uninstall-GameBar-Widget.bat`**.
+
+## Running Desktop Widget Only (No Installer Required)
+
+1. Copy the `dist/` folder (or `DualSenseBatteryWidget.exe` + `Enable-AutoDetect-On-Startup.bat`) anywhere on your Windows PC.
 2. **Recommended (Auto-Run at Windows Logon)**: Double-click **`Enable-AutoDetect-On-Startup.bat`** once. It registers `DualSenseBatteryWidget.exe --background` for Windows startup and starts it silently in the background. From then on, the widget opens automatically whenever your DualSense connects and closes automatically when it disconnects.
    - Or simply double-click `DualSenseBatteryWidget.exe` directly and enable **"Start with Windows (Auto-Detect)"** from the tray icon's right-click menu.
 3. To undo startup registration anytime, run **`Disable-AutoDetect-On-Startup.bat`** or uncheck **"Start with Windows (Auto-Detect)"** in the tray menu.
@@ -35,6 +45,9 @@ A lightweight, zero-dependency native Windows desktop widget that displays live 
 ```powershell
 # Start silently in background auto-detect mode (used by Windows startup)
 .\DualSenseBatteryWidget.exe --background
+
+# Run only the tray + Xbox Game Bar telemetry bridge (no separate desktop card)
+.\DualSenseBatteryWidget.exe --background --headless
 
 # Terminate the process completely when the controller disconnects
 .\DualSenseBatteryWidget.exe --exit-on-disconnect

@@ -13,6 +13,7 @@ import (
 
 	"dualsense-battery-widget/internal/config"
 	"dualsense-battery-widget/internal/dualsense"
+	"dualsense-battery-widget/internal/telemetry"
 	"dualsense-battery-widget/internal/ui"
 )
 
@@ -42,6 +43,7 @@ type widgetApp struct {
 	prevConnected    bool
 	lastWinW         int
 	lastWinH         int
+	telemetrySrv     *telemetry.Server
 
 	// Drag tracking state (UI thread only).
 	dragging    bool
@@ -56,6 +58,7 @@ type widgetApp struct {
 
 	// CLI flags.
 	backgroundMode   bool
+	headlessMode     bool
 	demoMode         bool
 	demoLevel        int
 	demoCharging     bool
@@ -68,6 +71,7 @@ func main() {
 	runtime.LockOSThread()
 
 	backgroundMode := flag.Bool("background", false, "start silently in background auto-detect mode (used at Windows logon)")
+	headlessMode := flag.Bool("headless", false, "run only the tray + Xbox Game Bar telemetry bridge without showing the desktop card")
 	exitOnDisc := flag.Bool("exit-on-disconnect", false, "exit the process completely when the controller disconnects")
 	demoMode := flag.Bool("demo", false, "run with simulated DualSense BDM-010 battery telemetry")
 	demoLevel := flag.Int("demo-level", 85, "simulated battery percentage when --demo is set")
@@ -95,7 +99,10 @@ func main() {
 		cfg.ExitOnDisconnect = true
 	}
 
-	startVisible := *demoMode || !cfg.AutoShowHide
+	startVisible := !*headlessMode && (*demoMode || !cfg.AutoShowHide)
+
+	// Start loopback JSON server for the Xbox Game Bar (Win+G) widget.
+	telSrv, _ := telemetry.Start(telemetry.DefaultAddr)
 
 	app = &widgetApp{
 		cfg:              cfg,
@@ -103,7 +110,9 @@ func main() {
 		state:            dualsense.ControllerState{Connected: false, ProductName: "DualSense"},
 		refresh:          make(chan struct{}, 1),
 		stopCh:           make(chan struct{}),
+		telemetrySrv:     telSrv,
 		backgroundMode:   *backgroundMode,
+		headlessMode:     *headlessMode,
 		demoMode:         *demoMode,
 		demoLevel:        *demoLevel,
 		demoCharging:     *demoCharging,
@@ -111,6 +120,7 @@ func main() {
 	}
 
 	if err := app.createWindow(startVisible); err != nil {
+		telSrv.Close()
 		return
 	}
 
@@ -134,6 +144,7 @@ func main() {
 	}
 
 	close(app.stopCh)
+	app.telemetrySrv.Close()
 	unregisterHIDDeviceNotification(app.devNotify)
 	app.removeTrayIcon()
 }
@@ -257,6 +268,7 @@ func (a *widgetApp) pollLoop() {
 		}
 
 		next = tracker.Update(next, now)
+		a.telemetrySrv.Update(next)
 
 		a.mu.Lock()
 		changed := firstPoll || stateVisuallyChanged(a.state, next)
@@ -538,7 +550,7 @@ func wndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uintptr {
 		var balloonFlags uint32
 
 		// Auto-show on connect / auto-close on disconnect lifecycle.
-		if !app.demoMode {
+		if !app.demoMode && !app.headlessMode {
 			if st.Connected {
 				if app.cfg.AutoShowHide && !app.visible {
 					app.setVisible(true)
