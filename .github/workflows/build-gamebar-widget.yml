@@ -69,7 +69,15 @@ jobs:
           $outDir = (Join-Path $PWD "gamebar_out") + "\"
 
           msbuild gamebar/DualSenseGameBarWidget/DualSenseGameBarWidget.csproj `
-            /t:Restore,Build `
+            /t:Restore `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:TargetPlatformVersion=$targetSdk `
+            /p:TargetPlatformMinVersion=10.0.19041.0
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild Restore failed with exit code $LASTEXITCODE" }
+
+          msbuild gamebar/DualSenseGameBarWidget/DualSenseGameBarWidget.csproj `
+            /t:Build `
             /p:Configuration=Release `
             /p:Platform=x64 `
             /p:TargetPlatformVersion=$targetSdk `
@@ -81,6 +89,7 @@ jobs:
             /p:PackageCertificateKeyFile="$pfxAbs" `
             /p:PackageCertificatePassword="DualSenseTempSign123!" `
             /p:AppxPackageDir="$outDir"
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild Build failed with exit code $LASTEXITCODE" }
 
           Get-ChildItem -Path $outDir -Recurse
 
